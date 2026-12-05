@@ -17,7 +17,14 @@ describe('packaging', () => {
   const pkg = read('package.json');
 
   it('passes the fleet packaging and release-file checks (package.json, plugin, .mcp.json, server.json, manifest)', () => {
-    expect(checkPackaging({ root: ROOT, requireFiles: ['.claude-plugin', '.mcp.json', 'server.json', 'manifest.json'] })).toEqual([]);
+    // checkPackaging always requires dist, and skills / mint.yaml only while they
+    // exist on disk — name them explicitly so the tarball contract cannot shrink.
+    expect(
+      checkPackaging({
+        root: ROOT,
+        requireFiles: ['.claude-plugin', 'skills', '.mcp.json', 'server.json', 'manifest.json', 'mint.yaml'],
+      }),
+    ).toEqual([]);
     expect(checkReleaseFiles({ root: ROOT, versionFiles: ['src/version.ts'] })).toEqual([]);
   });
 
