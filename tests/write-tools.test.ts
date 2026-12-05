@@ -1,8 +1,11 @@
+import { confirmPreview, createTestHarness } from '@chrischall/mcp-utils/test';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import { describe, expect, it } from 'vitest';
+import { toolRegistrars } from '../src/tools/index.js';
 import type { JuggleClient } from '../src/client.js';
 import { CANARIES, bookingDetailData, bookingsData, cancelPageData, conversationsData, postJobFormData, reviewCreateData, sittersData } from './fixtures.js';
 import { FakeSite, authedPage, page, type Handler, type Recorded } from './helpers.js';
-import { callTool, makeClient, type ToolCall } from './tool-harness.js';
+import { callTool, makeClient, toToolCall, type ToolCall } from './tool-harness.js';
 
 type Rec = Record<string, unknown>;
 
@@ -10,17 +13,21 @@ type Rec = Record<string, unknown>;
 const writesIn = (reqs: Recorded[]) => reqs.filter((r) => r.method !== 'GET' && r.path !== '/log-in');
 
 /**
- * Phase 1 (preview) then phase 2 (token). Returns both results and exactly the
- * requests phase 2 made.
+ * Phase 1 (preview, asserted by the mcp-utils confirm kit) then phase 2
+ * (token). Returns both results and exactly the requests phase 2 made.
  */
 async function confirmed(site: FakeSite, client: JuggleClient, tool: string, args: Rec) {
-  const preview = await callTool(client, tool, args);
-  expect(preview.isError, preview.text).toBe(false);
-  const token = preview.json.confirmToken;
-  expect(typeof token, preview.text).toBe('string');
-  const before = site.requests.length;
-  const result = await callTool(client, tool, { ...args, confirmToken: token });
-  return { preview, result, sent: site.requests.slice(before) };
+  const h = await createTestHarness(async (s) => {
+    for (const register of toolRegistrars) await register(s, client);
+  });
+  try {
+    const preview = await confirmPreview(h, tool, args);
+    const before = site.requests.length;
+    const result = toToolCall((await h.callTool(tool, { ...args, confirmToken: preview.confirmToken })) as CallToolResult);
+    return { preview: { text: JSON.stringify(preview), json: preview as Rec }, result, sent: site.requests.slice(before) };
+  } finally {
+    await h.close();
+  }
 }
 
 /** Phase 1 must not write anything. */
