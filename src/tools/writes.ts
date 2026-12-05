@@ -9,13 +9,14 @@
 // `cancellationFee` penalty (that path charges a card through Stripe).
 
 import type { McpServer } from '@modelcontextprotocol/server';
-import { IsoDate, IsoTime, McpToolError, defineWrite } from '@chrischall/mcp-utils';
+import { IsoDate, IsoTime, McpToolError, defineWrite, registerWrite } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { JuggleClient } from '../client.js';
 import { SERVICES } from './bookings.js';
 import { readFavorites } from './sitters.js';
 import { JuggleId, flag, list, num, rec, requireList, str, usd, type Rec } from './shared.js';
-import { registerHintedWrite, sendOnce, writeAnnotations, writeDescription, writeResult } from './write-kit.js';
+import { familyMeta } from './hints.js';
+import { sendOnce, writeAnnotations, writeDescription, writeResult } from './write-kit.js';
 
 const checkBooking = (id: number) => `the booking on whyjuggle.com (juggle_get_booking booking_id=${id})`;
 
@@ -71,7 +72,7 @@ async function readApplicant(client: JuggleClient, bookingId: number, sitterAcco
 
 export function registerWriteTools(server: McpServer, client: JuggleClient): void {
   // -------------------------------------------------------------- post a job
-  registerHintedWrite(
+  registerWrite(
     server,
     defineWrite({
       name: 'juggle_post_job',
@@ -79,6 +80,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
         'Post a new babysitting / petsitting / homeschool-help job (a "sit") on Juggle for sitters to apply to — or invite one sitter directly with sitter_account_id. One-time jobs only (no recurring series). Uses your primary address unless address_id is given (ids from juggle_get_profile); kid / pet counts default to your profile. An end time at or before 05:00 means the next morning, as on the website. Never adds bonuses, tips, autopay or promo codes. Sitters are notified once it is posted; juggle_cancel_booking cancels it.',
       ),
       annotations: writeAnnotations('Post a Juggle job (sit)', true),
+      _meta: familyMeta('change', { aliases: ['book a babysitter', 'book a sitter', 'find a sitter for', 'post a sit', 'pet sitter'] }),
       inputSchema: z.object({
         service: z.enum(SERVICES).describe('babysitting, petsitting or homeschool_help.'),
         start_date: IsoDate.describe('Start date, YYYY-MM-DD.'),
@@ -234,7 +236,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
   // ---------------------------------------------------- accept / decline
   for (const verb of ['accept', 'decline'] as const) {
     const name = `juggle_${verb}_sitter`;
-    registerHintedWrite(
+    registerWrite(
       server,
       defineWrite({
         name,
@@ -244,6 +246,9 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
             : "Decline a sitter's application to one of your Juggle jobs. The sitter is notified; there is no undo. booking_id from juggle_list_bookings; sitter_account_id is the applicant's accountId from juggle_get_booking. for_all_in_series declines them for every open job left in a recurring series.",
         ),
         annotations: writeAnnotations(verb === 'accept' ? 'Accept a Juggle sitter' : 'Decline a Juggle sitter', true),
+        _meta: familyMeta('change', {
+          aliases: verb === 'accept' ? ['book the sitter', 'accept the babysitter'] : ['decline the sitter', 'turn down the sitter'],
+        }),
         inputSchema: z.object({
           booking_id: JuggleId.describe('The booking id (bookingId from juggle_list_bookings).'),
           sitter_account_id: JuggleId.describe("The applicant's accountId (from juggle_get_booking's applicants)."),
@@ -310,7 +315,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
   }
 
   // ------------------------------------------------------------- cancel
-  registerHintedWrite(
+  registerWrite(
     server,
     defineWrite({
       name: 'juggle_cancel_booking',
@@ -318,6 +323,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
         "Cancel one of your Juggle bookings (sits/jobs). Any booked sitter and applicants are notified; there is no undo. reason is a cancellation-reason id or its label (the tool lists the valid ones if it does not match); details is optional free text. Within 12 hours of the start (or after it started) Juggle requires a penalty: this tool only ever takes the ONE-STAR REVIEW penalty, and only when accept_one_star_review is true — it never pays the cancellation fee (finish on whyjuggle.com for that).",
       ),
       annotations: writeAnnotations('Cancel a Juggle booking', true),
+      _meta: familyMeta('change', { aliases: ['cancel the babysitter', 'cancel the sit'] }),
       inputSchema: z.object({
         booking_id: JuggleId.describe('The booking id (bookingId from juggle_list_bookings).'),
         reason: z.string().trim().min(1).max(200).describe('Cancellation reason: its id or its label (e.g. "Plans changed").'),
@@ -405,7 +411,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
   );
 
   // ------------------------------------------------------------ message
-  registerHintedWrite(
+  registerWrite(
     server,
     defineWrite({
       name: 'juggle_send_message',
@@ -413,6 +419,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
         'Send a text message in one of your Juggle conversations (chat with a sitter). conversation_id comes from juggle_list_conversations. The sitter receives it and it cannot be unsent. Text only (no images).',
       ),
       annotations: writeAnnotations('Send a Juggle message', true),
+      _meta: familyMeta('send', { aliases: ['message the sitter', 'text the babysitter', 'tell the sitter'] }),
       inputSchema: z.object({
         conversation_id: JuggleId.describe('The conversation id (conversationId from juggle_list_conversations).'),
         text: z.string().trim().min(1).max(5000).describe('The message text (plain text; line breaks are kept).'),
@@ -467,7 +474,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
   // -------------------------------------------------- favorite / unfavorite
   for (const add of [true, false]) {
     const name = add ? 'juggle_favorite_sitter' : 'juggle_unfavorite_sitter';
-    registerHintedWrite(
+    registerWrite(
       server,
       defineWrite({
         name,
@@ -478,6 +485,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
         ),
         // An inverse pair, private to the family: not destructive.
         annotations: writeAnnotations(add ? 'Favorite a Juggle sitter' : 'Unfavorite a Juggle sitter', false),
+        _meta: familyMeta('change', { aliases: [add ? 'favorite the sitter' : 'unfavorite the sitter'] }),
         inputSchema: z.object({
           sitter_account_id: JuggleId.describe("The sitter's accountId."),
         }),
@@ -520,7 +528,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
   }
 
   // ------------------------------------------------------------- review
-  registerHintedWrite(
+  registerWrite(
     server,
     defineWrite({
       name: 'juggle_leave_review',
@@ -528,6 +536,7 @@ export function registerWriteTools(server: McpServer, client: JuggleClient): voi
         'Leave a review of a sitter for a finished Juggle booking: a 0–5 star rating in half stars, plus optional comments. The sitter and other families can see it and there is no edit or delete tool. booking_id from juggle_list_bookings (status completed / awaiting review / awaiting payment); sitter_account_id is the booked sitter\'s accountId from juggle_get_booking.',
       ),
       annotations: writeAnnotations('Review a Juggle sitter', true),
+      _meta: familyMeta('change', { aliases: ['review the sitter', 'rate the babysitter'] }),
       inputSchema: z.object({
         booking_id: JuggleId.describe('The finished booking (bookingId from juggle_list_bookings).'),
         sitter_account_id: JuggleId.describe("The booked sitter's accountId (from juggle_get_booking)."),

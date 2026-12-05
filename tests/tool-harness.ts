@@ -1,4 +1,5 @@
-import { createTestHarness } from '@chrischall/mcp-utils/test';
+import { createTestHarness, textOf } from '@chrischall/mcp-utils/test';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { JuggleClient } from '../src/client.js';
 import { toolRegistrars } from '../src/tools/index.js';
 import { FakeSite, authedPage, makeClient, page } from './helpers.js';
@@ -17,18 +18,22 @@ export async function callTool(client: JuggleClient, name: string, args: Record<
     for (const register of toolRegistrars) await register(s, client);
   });
   try {
-    const res = (await h.callTool(name, args)) as { content?: { type: string; text?: string }[]; isError?: boolean };
-    const text = (res.content ?? []).map((c) => c.text ?? '').join('');
-    let json: Record<string, unknown> = {};
-    try {
-      json = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      /* error text */
-    }
-    return { text, json, isError: res.isError === true };
+    return toToolCall((await h.callTool(name, args)) as CallToolResult);
   } finally {
     await h.close();
   }
+}
+
+/** A tool result as the text the model sees, parsed when it is JSON. */
+export function toToolCall(res: CallToolResult): ToolCall {
+  const text = textOf(res);
+  let json: Record<string, unknown> = {};
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    /* error text */
+  }
+  return { text, json, isError: res.isError === true };
 }
 
 /** A FakeSite serving `data` as the page `pageName` at `GET path` (signed-in only). */

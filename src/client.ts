@@ -3,6 +3,7 @@ import {
   McpToolError,
   WriteOutcomeUnknownError,
   describeTransportFailure,
+  isRecord,
   messageOf,
   truncateErrorMessage,
 } from '@chrischall/mcp-utils';
@@ -49,8 +50,6 @@ export interface JuggleClientOptions extends ConfigInput {
 const LOGIN_PATH = '/log-in';
 const MAX_REDIRECTS = 5;
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** Path of a redirect target, resolved against `base`; `undefined` when unparsable. */
 function resolveLocation(location: string, base: string): URL | undefined {
   try {
@@ -87,16 +86,16 @@ export function looksExpired(res: JuggleResponse): boolean {
  */
 function isLoginRedirect(res: JuggleResponse): boolean {
   const body = tryParseJson(res.body);
-  return isObject(body) && body.redirect === true && typeof body.url === 'string' && pointsAtLogin(body.url, res.url);
+  return isRecord(body) && body.redirect === true && typeof body.url === 'string' && pointsAtLogin(body.url, res.url);
 }
 
 /** Laravel validation (`{message, errors:{field:[…]}}`) or Juggle's `{msg}`. */
 function serverMessageOf(body: unknown): string | undefined {
-  if (!isObject(body)) return undefined;
+  if (!isRecord(body)) return undefined;
   const parts: string[] = [];
   if (typeof body.msg === 'string' && body.msg) parts.push(body.msg);
   if (typeof body.message === 'string' && body.message) parts.push(body.message);
-  if (isObject(body.errors)) {
+  if (isRecord(body.errors)) {
     for (const v of Object.values(body.errors)) {
       if (Array.isArray(v)) parts.push(...v.filter((x): x is string => typeof x === 'string'));
     }
@@ -345,7 +344,7 @@ export class JuggleClient {
       if (anyBody) return {};
       throw new JuggleApiError(`Juggle answered ${method} ${path} with a non-JSON body (HTTP ${res.status}).`, { status: res.status });
     }
-    if (isObject(json) && json.error === true) {
+    if (isRecord(json) && json.error === true) {
       const msg = serverMessageOf(json);
       throw new JuggleApiError(this.redact(`Juggle refused ${method} ${path}${msg ? `: ${msg}` : '.'}`), {
         status: res.status,
@@ -429,7 +428,7 @@ export class JuggleClient {
       body: JSON.stringify({ email, password }),
     }, this.fetchImpl);
     const json = tryParseJson(res.body);
-    if (res.status === 422 || (res.status === 200 && isObject(json) && json.error === true)) {
+    if (res.status === 422 || (res.status === 200 && isRecord(json) && json.error === true)) {
       const msg = serverMessageOf(json);
       throw new JuggleCredentialRejectedError(this.redact(`Juggle rejected the email/password${msg ? `: ${msg}` : '.'}`));
     }

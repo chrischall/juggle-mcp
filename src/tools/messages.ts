@@ -1,9 +1,9 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { UNTRUSTED_DESCRIPTION_SUFFIX, toolAnnotations } from '@chrischall/mcp-utils';
+import { UNTRUSTED_DESCRIPTION_SUFFIX, briefFlat, briefLine, briefResult, briefViewParam, isBriefView, toolAnnotations } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { JuggleClient } from '../client.js';
-import { JuggleId, UNTRUSTED_NOTES, VIEWS, flag, limitInput, num, offsetInput, rec, requireList, respond, str, viewInput, type Rec } from './shared.js';
-import { briefDate, briefLine, briefResponse, briefViewInput, familyMeta, flat } from './hints.js';
+import { JuggleId, UNTRUSTED_NOTES, VIEWS, WHO_WROTE, flag, limitInput, num, offsetInput, rec, requireList, respond, str, viewInput, type Rec } from './shared.js';
+import { familyMeta, juggleBriefDate } from './hints.js';
 
 function compactConversation(item: unknown): Rec {
   const c = rec(item);
@@ -24,10 +24,10 @@ function compactMessage(item: unknown): Rec {
 /** One conversation as a brief line: `<name>: <last message>` — when — unread count or "read". */
 function briefConversation(item: unknown): string {
   const c = rec(item);
-  const name = flat(str(c.name)) ?? 'Conversation';
-  const last = flat(str(c.lastMessage));
+  const name = briefFlat(c.name) ?? 'Conversation';
+  const last = briefFlat(c.lastMessage);
   const unread = num(c.numUnreadMsgs) ?? 0;
-  return briefLine(last ? `${name}: ${last}` : name, briefDate(c.messageCreatedAt), unread > 0 ? `${unread} unread` : 'read');
+  return briefLine({ title: last ? `${name}: ${last}` : name, date: juggleBriefDate(c.messageCreatedAt), status: unread > 0 ? `${unread} unread` : 'read' });
 }
 
 export function registerMessageTools(server: McpServer, client: JuggleClient): void {
@@ -48,21 +48,21 @@ export function registerMessageTools(server: McpServer, client: JuggleClient): v
         unread_only: z.boolean().optional().describe('Only conversations with unread messages (default false; true for view "brief").'),
         limit: limitInput(50, 200, 'conversations'),
         offset: offsetInput('conversations'),
-        view: briefViewInput(
+        view: briefViewParam(
           VIEWS,
           'compact: conversationId, name, last message, when, unread count. "full" returns the upstream conversation items; "raw" the same, indented. A brief title is the name and the last message; its status is the unread count or "read".',
         ),
       }),
     },
     async ({ unread_only, limit, offset, view }) => {
-      const unreadOnly = unread_only ?? view === 'brief';
+      const unreadOnly = unread_only ?? isBriefView(view);
       const page = await client.getPage('/messages');
       const data = rec(page.data);
       const all = requireList(data, 'conversations', '/messages');
       const matched = unreadOnly ? all.filter((c) => (num(rec(c).numUnreadMsgs) ?? 0) > 0) : all;
       const start = offset ?? 0;
       const slice = matched.slice(start, start + (limit ?? 50));
-      if (view === 'brief') return briefResponse(slice.map(briefConversation), slice.length, matched.length, UNTRUSTED_NOTES.messages);
+      if (isBriefView(view)) return briefResult(slice.map(briefConversation), { shown: slice.length, total: matched.length, whoWrote: WHO_WROTE.messages });
       const head = { numMessages: num(data.numMessages), total: matched.length, offset: start, returned: slice.length };
       return respond(view, { ...head, conversations: slice }, {
         context: 'GET /messages',
