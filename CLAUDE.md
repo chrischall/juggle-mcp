@@ -96,5 +96,10 @@ admin routes. Cancel must never send `cancellationPenalty: "cancellationFee"`.
   a new tool fails it until it is decided.
 - Fixtures are synthetic (`Test Sitter`, ids like 1001, `@example.com`) —
   never paste real account data, cookies or tokens.
-- `npm test` runs both typechecks (`tsconfig.json` + `tsconfig.test.json`)
-  and vitest; `tests/server-boot.test.ts` spawns the built `dist/` artifacts.
+- `npm test` typechecks src and tests (`tsconfig.test.json`, the mcp-utils
+  test preset) and runs vitest; `tests/server-boot.test.ts` spawns the built
+  `dist/` artifacts.
+- `skills/juggle/SKILL.md` has generated `<!-- fleet:… -->` sections: edit
+  their source (manifest `user_config`, `mint.yaml`, `_meta.mint`), then
+  `npm run build && npx mcp-utils-skill-sections --write`; `npm run
+  skills:check` fails when they drift.
