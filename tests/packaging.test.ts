@@ -24,7 +24,7 @@ describe('packaging', () => {
 
   it('exposes a single unscoped bin pointing at the tsc entry', () => {
     expect(pkg.bin).toEqual({ 'juggle-mcp': 'dist/index.js' });
-    expect(read('tsconfig.json').compilerOptions.rootDir).toBe('src');
+    expect(text('tsconfig.json')).toContain('@chrischall/mcp-utils/tsconfig/base.json');
   });
 
   it('ships dist, skills, the manifests and mint.yaml', () => {
