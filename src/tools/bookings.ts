@@ -1,10 +1,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { UNTRUSTED_DESCRIPTION_SUFFIX, toolAnnotations } from '@chrischall/mcp-utils';
+import { UNTRUSTED_DESCRIPTION_SUFFIX, briefLine, briefResult, briefViewParam, isBriefView, toolAnnotations } from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { JuggleClient } from '../client.js';
 import {
   JuggleId,
   UNTRUSTED_NOTES,
+  WHO_WROTE,
   VIEWS,
   flag,
   limitInput,
@@ -19,7 +20,7 @@ import {
   viewInput,
   type Rec,
 } from './shared.js';
-import { briefDate, briefLine, briefResponse, briefViewInput, familyMeta } from './hints.js';
+import { familyMeta, juggleBriefDate } from './hints.js';
 
 /** Every booking status the site defines (live `bookingStatusColorsMap`). */
 export const BOOKING_STATUSES = [
@@ -138,7 +139,7 @@ function briefBooking(item: unknown, statusLabels: Rec, serviceLabels: Rec): str
   const label = (st && str(statusLabels[st])?.toLowerCase()) ?? st?.replace(/_/g, ' ') ?? 'unknown status';
   const apps = num(b.numPendingApplications) ?? 0;
   const status = apps > 0 ? `${label}, ${apps} application${apps === 1 ? '' : 's'}` : label;
-  return briefLine(sitter ? `${serviceLabel} with ${sitter}` : `${serviceLabel}, no sitter yet`, briefDate(b.startDateTime), status);
+  return briefLine({ title: sitter ? `${serviceLabel} with ${sitter}` : `${serviceLabel}, no sitter yet`, date: juggleBriefDate(b.startDateTime), status });
 }
 
 /** The bundle's Stripe plan rows — nothing a caller acts on in a booking. */
@@ -166,7 +167,7 @@ export function registerBookingTools(server: McpServer, client: JuggleClient): v
         order: z.enum(['asc', 'desc']).optional().describe('By start time: "asc" soonest/oldest first (default) or "desc".'),
         limit: limitInput(50, 200, 'bookings'),
         offset: offsetInput('bookings'),
-        view: briefViewInput(
+        view: briefViewParam(
           VIEWS,
           'compact: id, status (+label), service, start, sitter name, pending applications, recurring series. "full" returns the matching upstream booking items plus the status/service label maps; "raw" the whole page data with the list filtered. A brief title is the service and the booked sitter; its status is the booking status plus any waiting applications.',
         ),
@@ -207,9 +208,9 @@ export function registerBookingTools(server: McpServer, client: JuggleClient): v
       };
       const labels = { statuses: rec(data.bookingStatusesMap), services: rec(data.serviceTypesMap) };
       const full = { ...head, bookings: slice, bookingStatusesMap: data.bookingStatusesMap, serviceTypesMap: data.serviceTypesMap };
-      if (view === 'brief') {
+      if (isBriefView(view)) {
         const lines = slice.map((b) => briefBooking(b, labels.statuses, labels.services));
-        return briefResponse(lines, slice.length, matched.length, UNTRUSTED_NOTES.booking);
+        return briefResult(lines, { shown: slice.length, total: matched.length, whoWrote: WHO_WROTE.booking });
       }
       if (view === 'raw') return respond(view, { ...head, ...data, bookings: slice }, { context: 'GET /bookings' });
       return respond(view, full, {

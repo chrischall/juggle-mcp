@@ -1,5 +1,9 @@
 import {
   UNTRUSTED_CONTENT_RULE,
+  asArray,
+  asRecord,
+  isRecord,
+  type JsonRecord,
   projectOrRaw,
   resolveView,
   untrustedEnvelope,
@@ -21,12 +25,20 @@ export function viewInput(note: string) {
   return viewArg(VIEWS, note);
 }
 
-/** Who writes the third-party text in a result, for its untrusted note. */
+/** Who writes the third-party text in a result (the brief rung's `whoWrote`). */
+export const WHO_WROTE = {
+  booking: 'Booking notes, kid/pet info, sitter names and cancellation reasons can be written by other Juggle users.',
+  sitter: 'Sitter profiles (bio, experience, certifications) are written by the sitters themselves.',
+  reviews: 'Reviews are written by other Juggle users.',
+  messages: 'Message text and names are written by other Juggle users (sitters and families).',
+} as const;
+
+/** The untrusted-envelope note for a result: who wrote it, then the rule. */
 export const UNTRUSTED_NOTES = {
-  booking: `Booking notes, kid/pet info, sitter names and cancellation reasons can be written by other Juggle users. ${UNTRUSTED_CONTENT_RULE}`,
-  sitter: `Sitter profiles (bio, experience, certifications) are written by the sitters themselves. ${UNTRUSTED_CONTENT_RULE}`,
-  reviews: `Reviews are written by other Juggle users. ${UNTRUSTED_CONTENT_RULE}`,
-  messages: `Message text and names are written by other Juggle users (sitters and families). ${UNTRUSTED_CONTENT_RULE}`,
+  booking: `${WHO_WROTE.booking} ${UNTRUSTED_CONTENT_RULE}`,
+  sitter: `${WHO_WROTE.sitter} ${UNTRUSTED_CONTENT_RULE}`,
+  reviews: `${WHO_WROTE.reviews} ${UNTRUSTED_CONTENT_RULE}`,
+  messages: `${WHO_WROTE.messages} ${UNTRUSTED_CONTENT_RULE}`,
 } as const;
 
 export interface RespondOptions {
@@ -53,15 +65,15 @@ export function respond(view: string | undefined, data: unknown, opts: RespondOp
 
 // ------------------------------------------------------------ value helpers
 
-export type Rec = Record<string, unknown>;
+export type Rec = JsonRecord;
 
-export const isRec = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRec = isRecord;
 
 /** `v` as an object, or `{}`. */
-export const rec = (v: unknown): Rec => (isRec(v) ? v : {});
+export const rec = (v: unknown): Rec => asRecord(v) ?? {};
 
 /** `v` as an array, or `[]`. */
-export const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const list = asArray;
 
 /** Juggle mixes `true`, `1` and `"1"` for flags. `undefined` when unrecognisable. */
 export function flag(v: unknown): boolean | undefined {

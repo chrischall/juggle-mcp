@@ -1,3 +1,4 @@
+import { isRecord } from '@chrischall/mcp-utils';
 import { decodeHtmlEntities } from '@chrischall/mcp-utils/scrape';
 
 /**
@@ -26,11 +27,9 @@ export interface JuggleUser {
   [key: string]: unknown;
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 /** True for a `{meta: {...}, ...}` object — the page envelope's minimum. */
 export function isPageEnvelope(v: unknown): v is JugglePage {
-  return isObject(v) && isObject(v.meta);
+  return isRecord(v) && isRecord(v.meta);
 }
 
 /** Parse a JSON body; `undefined` when it is not JSON. Never throws. */
