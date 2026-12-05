@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.1](https://github.com/chrischall/juggle-mcp/compare/v0.2.0...v0.2.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* adopt mcp-utils 3.13 shared kit (brief view, mint hints, bridge port) ([#19](https://github.com/chrischall/juggle-mcp/issues/19)) ([7d857e5](https://github.com/chrischall/juggle-mcp/commit/7d857e5e218caabc685d08c73586962aeedf3917))
+* **deps:** Bump @chrischall/mcp-utils from 3.4.0 to 3.7.2 in the production-dependencies group ([#12](https://github.com/chrischall/juggle-mcp/issues/12)) ([9f241e1](https://github.com/chrischall/juggle-mcp/commit/9f241e17ae6492d83abaae1cb4f3265a77c568cf))
+* **deps:** Bump cross-spawn from 7.0.6 to 7.1.2 in the security group across 1 directory ([#21](https://github.com/chrischall/juggle-mcp/issues/21)) ([896fdc7](https://github.com/chrischall/juggle-mcp/commit/896fdc7b24b42b34cc5bb45fae1c9e3be3c4c15e))
+* **deps:** bump mcp-utils to 3.13.1 and address 3.13 kit review follow-ups ([#22](https://github.com/chrischall/juggle-mcp/issues/22)) ([c818311](https://github.com/chrischall/juggle-mcp/commit/c818311eeb32c776a696719418191b4b4ac3abf6))
+* **deps:** Bump the production-dependencies group with 2 updates ([#14](https://github.com/chrischall/juggle-mcp/issues/14)) ([c9138b8](https://github.com/chrischall/juggle-mcp/commit/c9138b825b0475d6972ad2e47c4a23d28c309358))
+
 ## [0.2.0](https://github.com/chrischall/juggle-mcp/compare/v0.1.1...v0.2.0) (2026-11-04)
 
 
