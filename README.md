@@ -42,7 +42,7 @@ automatically.
 | `juggle_healthcheck` | Check the Juggle sign-in is configured and accepted, and that an authenticated page read works |
 | `juggle_get_profile` | Your family profile: account, city, membership, job stats, saved addresses (ids for posting a sit), pets; kids only on request |
 | `juggle_get_payments_summary` | Your city rates, saved cards (brand/last 4), membership, promo credits and recent transactions, in dollars |
-| `juggle_list_bookings` | List your sits/jobs: status, service, start time, booked sitter, pending applications; active, past or by status |
+| `juggle_list_bookings` | List your sits/jobs: status, service, start time, booked sitter, pending applications; active, past or by status, optionally only the ones starting in a date range (`start` / `end`) |
 | `juggle_get_booking` | One booking in detail: times, kids/pets, notes, applicants and booked sitters, payment total, what you can do |
 | `juggle_list_sitters` | Search sitters in your city by availability window, services, keywords or name |
 | `juggle_list_favorites` | List the sitters you have marked as favorites. Reports `returned` (the favorites count) and, if Juggle's 200-sitter cap may have cut the list short, a `note`; since 0.1.1 it no longer reports `totalNumSitters`, which was the city-wide sitter count, not your favorites |

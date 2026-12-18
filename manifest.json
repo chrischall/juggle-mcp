@@ -86,7 +86,7 @@
     },
     {
       "name": "juggle_list_bookings",
-      "description": "List your sits/jobs: status, service, start time, booked sitter, pending applications; active, past or by status"
+      "description": "List your sits/jobs: status, service, start time, booked sitter, pending applications; active, past, by status or by date range"
     },
     {
       "name": "juggle_get_booking",
