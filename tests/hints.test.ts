@@ -1,4 +1,4 @@
-import { expectMintHintContract, listRegisteredTools, mintHintReport, type ListedTool } from '@chrischall/mcp-utils/test';
+import { expectCanonicalReadContract, expectMintHintContract, listRegisteredTools, mintHintReport, type CanonicalReadDecision, type ListedTool } from '@chrischall/mcp-utils/test';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { toolRegistrars } from '../src/tools/index.js';
 import { bookingsData, conversationsData } from './fixtures.js';
@@ -38,7 +38,16 @@ const EXPECTED_BY_INTENT: Record<string, string[]> = {
   ],
 };
 
-const CANONICAL = ['juggle_list_bookings', 'juggle_list_conversations'];
+/**
+ * Whether each canonical read answers for a date range. Bookings start on a
+ * day, so they are `ranged`. Conversations mean "unread or latest", whatever
+ * the dates, so they are `standing` and declare no `when`.
+ */
+const CANONICAL_DECISIONS: Record<string, CanonicalReadDecision> = {
+  juggle_list_bookings: 'ranged',
+  juggle_list_conversations: 'standing',
+};
+const CANONICAL = Object.keys(CANONICAL_DECISIONS).sort();
 
 describe('_meta.mint context-group hints', () => {
   it('every served tool but the healthcheck is hinted per the host contract, all in the family group', () => {
@@ -50,6 +59,13 @@ describe('_meta.mint context-group hints', () => {
     const byIntent = Object.fromEntries(Object.entries(report.byIntent).map(([k, v]) => [k, [...v].sort()]));
     expect(byIntent).toEqual(EXPECTED_BY_INTENT);
     expect([...report.canonical].sort()).toEqual(CANONICAL);
+  });
+
+  it('records every canonical read as ranged or standing, and the hint agrees', () => {
+    expectCanonicalReadContract(tools, CANONICAL_DECISIONS);
+    const hint = (name: string) => tools.find((t) => t.name === name)?._meta?.mint as { when?: unknown } | undefined;
+    expect(hint('juggle_list_bookings')?.when).toEqual({ start: 'start', end: 'end' });
+    expect(hint('juggle_list_conversations')?.when).toBeUndefined();
   });
 
   it('the healthcheck joins no group', () => {
@@ -167,6 +183,60 @@ describe('juggle_list_bookings view "brief"', () => {
   it('leaves the default view unchanged', async () => {
     const r = await callTool(makeClient(site()), 'juggle_list_bookings');
     expect(r.json).toMatchObject({ filter: { status: 'active' }, matched: 2 });
+  });
+});
+
+describe('juggle_list_bookings view "brief" with a date range', () => {
+  const [open, booked, completed, canceled] = bookingsData.bookings;
+  const brief = async (bookings: object[], args: Record<string, unknown>) => {
+    const site = siteWith({ '/bookings': ['Bookings', { ...bookingsData, bookings }] });
+    const r = await callTool(makeClient(site), 'juggle_list_bookings', { view: 'brief', ...args });
+    return envelope(r.text).data;
+  };
+  const BOOKED = 'Babysitting with Test Sitter — 2026-11-10T17:00 — booked';
+  const OPEN = 'Babysitting, no sitter yet — 2026-11-20T18:00 — open, 2 applications';
+
+  it('keeps the sits that start inside the range and drops the later ones', async () => {
+    expect(await brief(bookingsData.bookings, { start: '2026-11-09', end: '2026-11-15' })).toEqual([BOOKED]);
+  });
+
+  it('includes both end days, whatever the start time', async () => {
+    const late = { ...open, startDateTime: '2026-11-20 23:59:00' };
+    expect(await brief([late, booked], { start: '2026-11-10', end: '2026-11-20' })).toEqual([BOOKED, OPEN.replace('18:00', '23:59')]);
+    expect(await brief([open, booked], { start: '2026-11-11', end: '2026-11-19' })).toEqual([
+      '-- 1 sit from before 2026-11-11 still in play, not shown',
+      '-- none',
+    ]);
+  });
+
+  it('leaves an omitted end open', async () => {
+    expect(await brief([open, booked], { end: '2026-11-10' })).toEqual([BOOKED]);
+    expect(await brief([open, booked], { start: '2026-11-10' })).toEqual([BOOKED, OPEN]);
+  });
+
+  it('counts undated sits in one note', async () => {
+    const undated = [{ ...open, id: 3005, startDateTime: null }, { ...open, id: 3006, startDateTime: '' }];
+    expect(await brief([booked, ...undated], { start: '2026-11-10', end: '2026-11-10' })).toEqual(['-- 2 undated sits not shown', BOOKED]);
+  });
+
+  it('counts earlier sits that still need something, but not finished ones', async () => {
+    const unpaid = { ...completed, status: 'awaiting_payment' };
+    expect(await brief([booked, unpaid, canceled], { start: '2026-11-10', end: '2026-11-10', status: 'all' })).toEqual([
+      '-- 1 sit from before 2026-11-10 still in play, not shown',
+      BOOKED,
+    ]);
+  });
+
+  it('counts completed sits in the range that the default status leaves out', async () => {
+    const range = { start: '2026-09-01', end: '2026-10-01' };
+    expect(await brief(bookingsData.bookings, range)).toEqual(['-- 1 completed sit in this range not shown (status "past" or "all")', '-- none']);
+    expect(await brief(bookingsData.bookings, { ...range, statuses: ['completed'] })).toEqual([
+      'Petsitting with Other Sitter — 2026-10-01T09:00 — completed',
+    ]);
+  });
+
+  it('notes a partial page against the total in the range', async () => {
+    expect(await brief([open, booked], { start: '2026-11-10', end: '2026-11-20', limit: 1 })).toEqual([BOOKED, '-- 1 of 2 shown']);
   });
 });
 

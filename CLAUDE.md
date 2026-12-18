@@ -93,7 +93,8 @@ admin routes. Cancel must never send `cancellationPenalty: "cancellationFee"`.
 - Every tool but the healthcheck carries `_meta.mint` (`familyMeta`); a write
   passes it as `_meta` to `defineWrite`. `tests/hints.test.ts` holds the intent
   table for every served tool (checked with the mcp-utils `/test` mint kit), so
-  a new tool fails it until it is decided.
+  a new tool fails it until it is decided. It also records each canonical read
+  as `ranged` (takes a date range, hint `when`) or `standing`.
 - Fixtures are synthetic (`Test Sitter`, ids like 1001, `@example.com`) —
   never paste real account data, cookies or tokens.
 - `npm test` typechecks src and tests (`tsconfig.test.json`, the mcp-utils

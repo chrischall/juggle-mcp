@@ -187,7 +187,12 @@ envelope. Juggle's date slot keeps the start time
 (`Babysitting with <sitter> — 2026-11-10T17:00 — booked`; an open sit shows
 its waiting applications; a conversation reads
 `<sitter>: <last message> — <when> — 1 unread`). Neither read takes a subject
-(one family account, nothing to list) or a date range. Juggle signs in
+(one family account, nothing to list). `juggle_list_bookings` takes an optional
+date range, `start` / `end` (`YYYY-MM-DD`, inclusive), and keeps the sits that
+start on those days; a `-- ` note counts the undated sits, the earlier ones
+still in play, and the completed ones that the default status leaves out.
+`juggle_list_conversations` takes no dates: it always means "unread or latest".
+Juggle signs in
 server-side with the family's email and password, with no browser bridge, so
 the group never answers "needs your browser open" for it; a sign-in problem
 surfaces as the tool's own error.

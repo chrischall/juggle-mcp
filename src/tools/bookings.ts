@@ -1,5 +1,16 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { UNTRUSTED_DESCRIPTION_SUFFIX, briefLine, briefResult, briefViewParam, isBriefView, toolAnnotations } from '@chrischall/mcp-utils';
+import {
+  McpToolError,
+  NO_DATE,
+  UNTRUSTED_DESCRIPTION_SUFFIX,
+  briefLine,
+  briefResult,
+  briefViewParam,
+  briefWindowParams,
+  inBriefWindow,
+  isBriefView,
+  toolAnnotations,
+} from '@chrischall/mcp-utils';
 import { z } from 'zod';
 import type { JuggleClient } from '../client.js';
 import {
@@ -142,6 +153,28 @@ function briefBooking(item: unknown, statusLabels: Rec, serviceLabels: Rec): str
   return briefLine({ title: sitter ? `${serviceLabel} with ${sitter}` : `${serviceLabel}, no sitter yet`, date: juggleBriefDate(b.startDateTime), status });
 }
 
+/** A booking's start as its brief line prints it; the date range reads the same value. */
+const startOf = (item: unknown): string => juggleBriefDate(rec(item).startDateTime);
+
+/** What a date range leaves out of the answer that a caller should still hear about. */
+interface LeftOut {
+  /** Bookings with no readable start date, which fit no range. */
+  undated: number;
+  /** Bookings from before the range that are not finished: still running, unpaid, unreviewed or unfilled. */
+  earlierStillInPlay: number;
+  /** Completed sits inside the range that the default "active" status hides. */
+  completedInRange: number;
+}
+
+function leftOutNotes(o: LeftOut, start: string | undefined): string[] {
+  const sits = (n: number, kind = '') => `${n} ${kind}sit${n === 1 ? '' : 's'}`;
+  return [
+    ...(o.undated > 0 ? [`${sits(o.undated, 'undated ')} not shown`] : []),
+    ...(o.earlierStillInPlay > 0 ? [`${sits(o.earlierStillInPlay)} from before ${start} still in play, not shown`] : []),
+    ...(o.completedInRange > 0 ? [`${sits(o.completedInRange, 'completed ')} in this range not shown (status "past" or "all")`] : []),
+  ];
+}
+
 /** The bundle's Stripe plan rows — nothing a caller acts on in a booking. */
 function withoutPlans(data: unknown): unknown {
   const { subscriptionPlan: _m, subscriptionYearlyPlan: _y, ...rest } = rec(data);
@@ -154,15 +187,17 @@ export function registerBookingTools(server: McpServer, client: JuggleClient): v
     {
       title: 'List your Juggle bookings (sits/jobs)',
       description:
-        'List your Juggle babysitting / petsitting bookings (the sits or jobs you posted): status (open, booked, in progress, awaiting payment/review, completed, canceled…), service, start date/time, the booked sitter, and how many sitter applications are waiting. status "active" (default) = still in play, "past" = completed/canceled/declined/expired/archived, "all"; or pass exact statuses. Sorted by start time. Use juggle_get_booking for applicants and details.',
+        'List your Juggle babysitting / petsitting bookings (the sits or jobs you posted): status (open, booked, in progress, awaiting payment/review, completed, canceled…), service, start date/time, the booked sitter, and how many sitter applications are waiting. status "active" (default) = still in play, "past" = completed/canceled/declined/expired/archived, "all"; or pass exact statuses. Sorted by start time. Optional start / end (YYYY-MM-DD, inclusive) keep only the sits that start on those days, and say how many undated, earlier-but-unfinished or completed ones that left out. Use juggle_get_booking for applicants and details.',
       annotations: toolAnnotations({ title: 'List your Juggle bookings', readOnly: true, openWorld: true }),
       _meta: familyMeta('whats-on', {
         canonical: true,
+        when: { start: 'start', end: 'end' },
         aliases: ['babysitter', 'babysitting', 'sitter', 'pet sitter', 'sits', 'who is babysitting', 'childcare'],
       }),
       inputSchema: z.object({
         status: z.enum(['active', 'past', 'all']).optional().describe('Which bookings: "active" (default), "past" or "all". Ignored when statuses is given.'),
         statuses: z.array(z.enum(BOOKING_STATUSES)).min(1).optional().describe('Exact booking statuses to include (overrides status).'),
+        ...briefWindowParams(),
         service: z.enum(SERVICES).optional().describe('Only this service.'),
         order: z.enum(['asc', 'desc']).optional().describe('By start time: "asc" soonest/oldest first (default) or "desc".'),
         limit: limitInput(50, 200, 'bookings'),
@@ -173,16 +208,19 @@ export function registerBookingTools(server: McpServer, client: JuggleClient): v
         ),
       }),
     },
-    async ({ status, statuses, service, order, limit, offset, view }) => {
+    async ({ status, statuses, start: from, end: to, service, order, limit, offset, view }) => {
+      if (from !== undefined && to !== undefined && from > to) {
+        throw new McpToolError(`start (${from}) is after end (${to}).`, { hint: 'Pass the earlier day as start.' });
+      }
       const page = await client.getPage('/bookings');
       const data = rec(page.data);
       const all = requireList(data, 'bookings', '/bookings');
       const which = status ?? 'active';
       const wanted = statuses ? new Set<string>(statuses) : undefined;
-      const matched = all
+      const ofService = all.filter((x) => !service || (rec(x).serviceType ?? rec(x).type) === service);
+      const candidates = ofService
         .filter((x) => {
-          const b = rec(x);
-          const st = String(b.status);
+          const st = String(rec(x).status);
           if (wanted) {
             if (!wanted.has(st)) return false;
           } else if (which === 'active' && PAST.has(st)) {
@@ -190,27 +228,41 @@ export function registerBookingTools(server: McpServer, client: JuggleClient): v
           } else if (which === 'past' && !PAST.has(st)) {
             return false;
           }
-          return !service || (b.serviceType ?? b.type) === service;
+          return true;
         })
         .sort((a, b) => {
           const x = String(rec(a).startDateTime ?? '');
           const y = String(rec(b).startDateTime ?? '');
           return order === 'desc' ? y.localeCompare(x) : x.localeCompare(y);
         });
+      // The site answers every booking in one page, so the range filters here.
+      const inRange = (x: unknown) => inBriefWindow(startOf(x), from, to);
+      const matched = candidates.filter(inRange);
+      const leftOut: LeftOut | undefined =
+        from === undefined && to === undefined
+          ? undefined
+          : {
+              undated: candidates.filter((x) => startOf(x) === NO_DATE).length,
+              earlierStillInPlay: candidates.filter(
+                (x) => from !== undefined && startOf(x) !== NO_DATE && !inBriefWindow(startOf(x), from) && !PAST.has(String(rec(x).status)),
+              ).length,
+              completedInRange: status || statuses ? 0 : ofService.filter((x) => rec(x).status === 'completed' && inRange(x)).length,
+            };
       const start = offset ?? 0;
       const slice = matched.slice(start, start + (limit ?? 50));
       const head = {
-        filter: statuses ? { statuses, service } : { status: which, service },
+        filter: { ...(statuses ? { statuses } : { status: which }), service, ...(leftOut ? { start: from, end: to } : {}) },
         total: all.length,
         matched: matched.length,
         offset: start,
         returned: slice.length,
+        ...(leftOut ? { leftOut } : {}),
       };
       const labels = { statuses: rec(data.bookingStatusesMap), services: rec(data.serviceTypesMap) };
       const full = { ...head, bookings: slice, bookingStatusesMap: data.bookingStatusesMap, serviceTypesMap: data.serviceTypesMap };
       if (isBriefView(view)) {
         const lines = slice.map((b) => briefBooking(b, labels.statuses, labels.services));
-        return briefResult(lines, { shown: slice.length, total: matched.length, whoWrote: WHO_WROTE.booking });
+        return briefResult(lines, { shown: slice.length, total: matched.length, whoWrote: WHO_WROTE.booking, header: leftOut && leftOutNotes(leftOut, from) });
       }
       if (view === 'raw') return respond(view, { ...head, ...data, bookings: slice }, { context: 'GET /bookings' });
       return respond(view, full, {

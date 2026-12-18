@@ -42,6 +42,37 @@ describe('juggle_list_bookings', () => {
     expect((p.json.bookings as Rec[])[0].bookingId).toBe(3003);
   });
 
+  it('keeps only the sits starting in a date range, and says what the range left out', async () => {
+    const undated = { ...bookingsData.bookings[0], id: 3005, startDateTime: null };
+    const c = makeClient(siteWith({ '/bookings': ['Bookings', { ...bookingsData, bookings: [...bookingsData.bookings, undated] }] }));
+    for (const view of ['compact', 'full', 'raw']) {
+      const r = await callTool(c, 'juggle_list_bookings', { start: '2026-11-20', end: '2026-11-20', view });
+      expect(r.json).toMatchObject({
+        filter: { status: 'active', start: '2026-11-20', end: '2026-11-20' },
+        matched: 1,
+        returned: 1,
+        leftOut: { undated: 1, earlierStillInPlay: 1, completedInRange: 0 },
+      });
+      expect((r.json.bookings as Rec[]).map((x) => x.bookingId ?? x.id)).toEqual([3001]);
+    }
+  });
+
+  it('a call with no dates carries no range fields', async () => {
+    const r = await callTool(makeClient(site()), 'juggle_list_bookings');
+    expect(r.json.filter).toEqual({ status: 'active' });
+    expect(r.json).not.toHaveProperty('leftOut');
+  });
+
+  it('refuses a malformed or reversed range before any request', async () => {
+    for (const args of [{ start: '11/20/2026' }, { start: '2026-11-21', end: '2026-11-20' }]) {
+      const s = site();
+      const r = await callTool(makeClient(s), 'juggle_list_bookings', args);
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/start/);
+      expect(s.requests).toHaveLength(0);
+    }
+  });
+
   it('full returns the filtered upstream items unprojected (minus the option lists)', async () => {
     const r = await callTool(makeClient(site()), 'juggle_list_bookings', { view: 'full' });
     const b = r.json.bookings as Rec[];
