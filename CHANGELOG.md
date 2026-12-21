@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/chrischall/juggle-mcp/compare/v0.3.0...v0.3.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **auth:** keep the sign-in across restarts and back off when rate-limited ([#27](https://github.com/chrischall/juggle-mcp/issues/27)) ([913fa83](https://github.com/chrischall/juggle-mcp/commit/913fa83544b1f06f1c5aec654103889a868dadd6))
+
 ## [0.3.0](https://github.com/chrischall/juggle-mcp/compare/v0.2.0...v0.3.0) (2026-12-18)
 
 
