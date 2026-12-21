@@ -1,16 +1,24 @@
 import {
   CookieJar,
   McpToolError,
+  RateLimitError,
   WriteOutcomeUnknownError,
+  cancellableSleep,
   describeTransportFailure,
   isRecord,
   messageOf,
+  parseRetryAfterMs,
   truncateErrorMessage,
 } from '@chrischall/mcp-utils';
-import { CookieSessionManager } from '@chrischall/mcp-utils/session';
+import {
+  CookieSessionManager,
+  type PersistedCookieSession,
+  type SyncStatePersistence,
+} from '@chrischall/mcp-utils/session';
 import { readConfig, type ConfigInput, type JuggleConfig } from './config.js';
 import { JuggleApiError, JuggleCredentialRejectedError, JuggleSessionError } from './errors.js';
-import { XHR_HEADERS, defaultFetch, hop, type FetchLike, type JuggleResponse } from './http.js';
+import { XHR_HEADERS, defaultFetch, hop, type FetchLike, type HopRequest, type JuggleResponse } from './http.js';
+import { reportCacheWriteFailure, type StoredJuggleSession } from './session-cache.js';
 import { csrfFromHtml, isLoginPage, readPage, tryParseJson, type JugglePage, type JuggleUser } from './page.js';
 
 /** The live cookie session: the jar plus the CSRF token the site's meta tag carries. */
@@ -45,10 +53,65 @@ export interface SendOptions {
 
 export interface JuggleClientOptions extends ConfigInput {
   fetchImpl?: FetchLike;
+  /**
+   * Where the session is kept between restarts (`createSessionCache`), or
+   * `null`/absent to keep it in memory only.
+   */
+  persistence?: SyncStatePersistence<PersistedCookieSession<StoredJuggleSession>> | null;
+  /** The wait between 429 retries; a test seam. Cancellation still cuts it short. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const LOGIN_PATH = '/log-in';
 const MAX_REDIRECTS = 5;
+
+/** How many times a 429 is retried before it is reported. */
+export const RATE_LIMIT_RETRIES = 2;
+/** The wait when a 429 names none. */
+export const RATE_LIMIT_DEFAULT_WAIT_MS = 2_000;
+/**
+ * The longest single wait honoured inside a tool call. Asked for more, the call
+ * fails at once with the wait in the error, rather than holding the call open
+ * or retrying early into a longer lockout.
+ */
+export const RATE_LIMIT_MAX_WAIT_MS = 15_000;
+
+/**
+ * Map the live session to the stored form (see `StoredJuggleSession`) and back.
+ * A restored session carries the account type only, not the user record.
+ */
+function persistenceView(
+  cache: SyncStatePersistence<PersistedCookieSession<StoredJuggleSession>> | null,
+): SyncStatePersistence<PersistedCookieSession<JuggleSession>> | undefined {
+  if (cache === null) return undefined;
+  return {
+    load: () => {
+      const rec = cache.load();
+      if (rec === null) return null;
+      const { cookieHeader, csrfToken, accountType } = rec.session;
+      return {
+        session: {
+          jar: CookieJar.fromHeader(cookieHeader),
+          ...(csrfToken !== undefined ? { csrfToken } : {}),
+          ...(accountType !== undefined ? { user: { type: accountType } } : {}),
+        },
+        sessionAt: rec.sessionAt,
+      };
+    },
+    save: (rec) => {
+      const { jar, csrfToken, user } = rec.session;
+      cache.save({
+        session: {
+          cookieHeader: jar.header(),
+          ...(csrfToken !== undefined ? { csrfToken } : {}),
+          ...(typeof user?.type === 'string' ? { accountType: user.type } : {}),
+        },
+        sessionAt: rec.sessionAt,
+      });
+    },
+    clear: () => cache.clear(),
+  };
+}
 
 /** Path of a redirect target, resolved against `base`; `undefined` when unparsable. */
 function resolveLocation(location: string, base: string): URL | undefined {
@@ -118,6 +181,7 @@ export class JuggleClient {
   private readonly config: JuggleConfig | null;
   private readonly configError: McpToolError | null;
   private readonly fetchImpl: FetchLike;
+  private readonly sleep: ((ms: number) => Promise<void>) | undefined;
   private readonly session: CookieSessionManager<JuggleSession, JuggleResponse>;
   /** Values scrubbed from every error message built from an upstream body. */
   private readonly secrets: string[];
@@ -128,6 +192,7 @@ export class JuggleClient {
     this.configError = configError;
     this.baseUrl = config?.baseUrl ?? 'https://whyjuggle.com';
     this.fetchImpl = opts.fetchImpl ?? defaultFetch;
+    this.sleep = opts.sleep;
     // Registered here, not after a successful login: a failed sign-in can
     // still raise an error that quotes what was sent.
     this.secrets = password ? [password, JSON.stringify(password).slice(1, -1)] : [];
@@ -143,6 +208,11 @@ export class JuggleClient {
       onReplayLoginError: (err) => {
         throw err;
       },
+      // A restored session is used until the site answers signed out; the
+      // manager then drops the file before signing in again, so a dead session
+      // is never read back, and a rejected sign-in leaves nothing on disk.
+      persistence: persistenceView(opts.persistence ?? null),
+      onPersistError: reportCacheWriteFailure,
     });
   }
 
@@ -221,7 +291,7 @@ export class JuggleClient {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const res = await this.transport(method, () =>
       this.session.withSession((s) =>
-        hop(
+        this.paced(
           {
             method,
             url,
@@ -233,7 +303,6 @@ export class JuggleClient {
             },
             body: payload,
           },
-          this.fetchImpl,
         ),
       ),
     );
@@ -282,7 +351,7 @@ export class JuggleClient {
   private async followGet(url: string, s: { jar: CookieJar }): Promise<JuggleResponse> {
     let current = url;
     for (let i = 0; ; i++) {
-      const res = await hop({ method: 'GET', url: current, jar: s.jar, headers: { ...XHR_HEADERS } }, this.fetchImpl);
+      const res = await this.paced({ method: 'GET', url: current, jar: s.jar, headers: { ...XHR_HEADERS } });
       if (res.status < 300 || res.status >= 400 || looksExpired(res) || !res.location) return res;
       const next = resolveLocation(res.location, current);
       if (!next || next.origin !== new URL(this.baseUrl).origin) {
@@ -292,6 +361,29 @@ export class JuggleClient {
       }
       if (i >= MAX_REDIRECTS) throw new JuggleApiError('Juggle redirected too many times.', { status: res.status });
       current = next.toString();
+    }
+  }
+
+  /**
+   * One hop, backing off when Juggle answers 429: wait what `Retry-After` asks
+   * (or {@link RATE_LIMIT_DEFAULT_WAIT_MS}) and send it again, at most
+   * {@link RATE_LIMIT_RETRIES} times. A wait over {@link RATE_LIMIT_MAX_WAIT_MS}
+   * is not taken. Either way the call ends in a `RateLimitError` carrying the
+   * wait Juggle asked for. Only a read (GET or HEAD) is sent again: a write
+   * refused with 429 fails at once and is never re-sent. The sign-in POST does
+   * not come through here, so a throttled sign-in is never repeated.
+   */
+  private async paced(req: HopRequest): Promise<JuggleResponse> {
+    for (let attempt = 0; ; attempt++) {
+      const res = await hop(req, this.fetchImpl);
+      if (res.status !== 429) return res;
+      const asked = parseRetryAfterMs(res.headers.get('retry-after'), { defaultMs: -1, capMs: Number.POSITIVE_INFINITY });
+      const waitMs = asked >= 0 ? asked : RATE_LIMIT_DEFAULT_WAIT_MS;
+      const isRead = req.method === 'GET' || req.method === 'HEAD';
+      if (!isRead || attempt >= RATE_LIMIT_RETRIES || waitMs > RATE_LIMIT_MAX_WAIT_MS) {
+        throw new RateLimitError('Juggle', asked >= 0 ? Math.ceil(asked / 1000) : undefined);
+      }
+      await cancellableSleep(waitMs, this.sleep);
     }
   }
 
@@ -372,7 +464,6 @@ export class JuggleClient {
       403: 'Juggle refused this for your account (403) — it may need a subscription, or belong to another family.',
       404: 'Not found (404) — check the id.',
       422: 'Juggle rejected the input (422) — see the message.',
-      429: 'Juggle is rate-limiting (429). Wait a minute and retry.',
     };
     throw new JuggleApiError(`Juggle ${method} ${path} failed: HTTP ${res.status}${detail}`, {
       status: res.status,

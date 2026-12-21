@@ -36,6 +36,8 @@
       "env": {
         "JUGGLE_EMAIL": "${user_config.juggle_email}",
         "JUGGLE_PASSWORD": "${user_config.juggle_password}",
+        "JUGGLE_SESSION_CACHE": "${user_config.juggle_session_cache}",
+        "JUGGLE_SESSION_FILE": "${user_config.juggle_session_file}",
         "JUGGLE_BASE_URL": "${user_config.juggle_base_url}",
         "MCP_CONFIRM_MODE": "${user_config.mcp_confirm_mode}"
       }
@@ -55,6 +57,18 @@
       "description": "Your whyjuggle.com password. Needed by every tool except juggle_list_locations. Google/Facebook-only sign-ins are not supported — set a password on the site first.",
       "required": false,
       "sensitive": true
+    },
+    "juggle_session_cache": {
+      "type": "string",
+      "title": "Session cache (optional)",
+      "description": "Set to false to keep the sign-in in memory only and sign in again on every process start. Defaults to enabled.",
+      "required": false
+    },
+    "juggle_session_file": {
+      "type": "string",
+      "title": "Session cache file (optional)",
+      "description": "Absolute path for the saved sign-in. Defaults to $MCP_DATA_DIR/.juggle-mcp/session.json (else under $HOME).",
+      "required": false
     },
     "juggle_base_url": {
       "type": "string",

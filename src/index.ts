@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDotenvSafely, runMcp } from '@chrischall/mcp-utils';
 import { JuggleClient } from './client.js';
+import { readConfig } from './config.js';
+import { createSessionCache } from './session-cache.js';
 import { VERSION } from './version.js';
 import { toolRegistrars } from './tools/index.js';
 
@@ -17,7 +19,10 @@ try {
 // served connection, and the session must be shared. Constructing without
 // credentials is fine — the config error surfaces on the first tool call, so
 // the server still answers the host's install-time tools/list probe.
-const client = new JuggleClient();
+// The sign-in is saved across restarts (JUGGLE_SESSION_CACHE=false turns it
+// off), bound to the configured email, password and site.
+const { config } = readConfig();
+const client = new JuggleClient({ persistence: config ? createSessionCache(config) : null });
 
 await runMcp({
   name: 'juggle-mcp',
