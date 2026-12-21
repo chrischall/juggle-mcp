@@ -24,6 +24,8 @@ npx -y @chrischall/juggle-mcp
 |---|---|---|
 | `JUGGLE_EMAIL` | yes | The email you sign in to whyjuggle.com with (a family account). |
 | `JUGGLE_PASSWORD` | yes | Your whyjuggle.com password. Google/Facebook-only sign-ins are not supported — set a password on the site first. |
+| `JUGGLE_SESSION_CACHE` | no | `false` keeps the sign-in in memory only. Default on: the session is saved so a restart does not sign in again. |
+| `JUGGLE_SESSION_FILE` | no | Where that session is saved. Default `$MCP_DATA_DIR/.juggle-mcp/session.json`, else under `$HOME`; written 0600, bound to the email, password and site, never holding the password. |
 | `JUGGLE_BASE_URL` | no | Site origin override, for tests / a local stub only. Default `https://whyjuggle.com`; must be https (loopback http allowed). |
 | `MCP_CONFIRM_MODE` | no | Confirm-gated writes on clients without prompts (claude.ai, Claude Desktop): `ask-user` (default) — the first call sends nothing and returns a preview + `confirmToken`, and the model must get your approval before repeating it with the token; `auto` — the model may use the token after reviewing the preview; `refuse` — writes are refused. |
 | `MCP_CONFIRM_ELICITATION` | no | `off` skips the confirmation prompt even on clients that declare elicitation support. |

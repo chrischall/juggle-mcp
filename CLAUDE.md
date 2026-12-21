@@ -43,6 +43,15 @@ flip the claim tree-wide (`grep -rniE "unverified|verified" README.md docs/ skil
   a stale-cookie write gets 419), or the login page served in place
   (`meta.page === "LogIn"` in JSON or in an HTML page's server-data) — page
   identity, never prose: message bodies are user text.
+- The session is saved across restarts (`src/session-cache.ts`): the jar's
+  `Cookie` header, the CSRF token and the account type, 0600 under
+  `MCP_DATA_DIR`/`HOME`, bound to a salted digest of email + password + site.
+  An expiry signal drops the file before the re-login.
+  `JUGGLE_SESSION_CACHE=false` keeps it in memory.
+- A 429 on a read (GET/HEAD) backs off (`paced`): the `Retry-After` wait (2 s
+  when none), at most two retries, and never a single wait over 15 s; then a
+  `RateLimitError` carrying the wait. A write refused with 429 fails at once
+  with that error and is never re-sent. The sign-in POST is not paced, so it is never repeated.
 - A rejected password (`{error:true}` or 422 on `POST /log-in`) and a missing
   config are cached as **permanent** errors — never re-POSTed, so tool calls
   cannot lock the account.

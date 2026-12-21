@@ -27,8 +27,8 @@ identity:
 auth:
   # Collected once on the connector's authorize page. No `flow`: Juggle's
   # email/password sign-in is a single POST /log-in (no captcha, no MFA, no
-  # second exchange — docs/JUGGLE-API.md §2). The child keeps the resulting
-  # cookie session in memory and signs in again on expiry, so there is
+  # second exchange — docs/JUGGLE-API.md §2). The child saves the resulting
+  # cookie session in its data dir and signs in again on expiry, so there is
   # nothing to `capture`.
   fields:
     - name: JUGGLE_EMAIL
@@ -52,6 +52,17 @@ env:
   # variable. Set them in .env only for a local, single-user install.
   # JUGGLE_BASE_URL is also omitted: it exists only to point the test suite at
   # a stub server, and a hosted child must talk to whyjuggle.com.
+  - name: JUGGLE_SESSION_CACHE
+    required: false
+    help: >-
+      Set to false to keep the sign-in in memory only, so every process start
+      signs in again. Default on: the session is saved under the data dir,
+      bound to the credentials that made it, and never holds the password.
+  - name: JUGGLE_SESSION_FILE
+    required: false
+    help: >-
+      Absolute path for the saved sign-in. Defaults to
+      $MCP_DATA_DIR/.juggle-mcp/session.json.
   - name: MCP_CONFIRM_MODE
     required: false
     help: >-
@@ -71,8 +82,12 @@ env:
     required: false
     help: How long a write's confirmToken stays valid, in seconds (default 600).
 
-# No `state` block: nothing needs to persist. The cookie session lives in
-# memory and a cold start costs one sign-in.
+state:
+  dataDir: true
+  reason: >-
+    The sign-in is saved here (JUGGLE_SESSION_CACHE), so a cold start reuses
+    the cookie session instead of posting the password again. Without it the
+    server still works, signing in on every start.
 
 egress:
   allow:
