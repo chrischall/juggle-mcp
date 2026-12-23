@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.2](https://github.com/chrischall/juggle-mcp/compare/v0.3.1...v0.3.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **deps:** bump @chrischall/mcp-utils to 3.17.1 ([#30](https://github.com/chrischall/juggle-mcp/issues/30)) ([55aca08](https://github.com/chrischall/juggle-mcp/commit/55aca08fbd062ae11b819f4b7468454378f4eeb5))
+* **deps:** bump the MCP SDK to 2.6.0 ([#32](https://github.com/chrischall/juggle-mcp/issues/32)) ([61d570c](https://github.com/chrischall/juggle-mcp/commit/61d570c3153ca9d0971508fcf3e7f0801191ef0b))
+
 ## [0.3.1](https://github.com/chrischall/juggle-mcp/compare/v0.3.0...v0.3.1) (2026-12-21)
 
 
